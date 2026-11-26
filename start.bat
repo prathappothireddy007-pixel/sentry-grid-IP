@@ -1,7 +1,5 @@
 @echo off
-setlocal enabledelayedexpansion
 title SentryGrid - Emergency Response System
-
 cd /d "%~dp0"
 
 echo ====================================================================
@@ -10,91 +8,106 @@ echo   CSA4310: Internet Programming Capstone Project
 echo ====================================================================
 echo.
 
-:: 1. Check Python
+:: 1. Check Python installation
+set "PYCMD=python"
 python --version >nul 2>&1
 if errorlevel 1 (
-    echo [ERROR] Python is not found in your PATH.
-    echo Please install Python 3.9+ and make sure to check "Add Python to PATH".
-    echo Download from: https://www.python.org/downloads/
-    echo.
-    pause
-    exit /b 1
-)
-
-for /f "tokens=*" %%i in ('python --version') do set PYTHON_VER=%%i
-echo [*] Detected: !PYTHON_VER!
-
-:: 2. Check for Virtual Environment
-if exist venv\Scripts\activate.bat (
-    echo [*] Activating virtual environment (venv)...
-    call venv\Scripts\activate.bat
-) else if exist ..\venv\Scripts\activate.bat (
-    echo [*] Activating virtual environment (..\venv)...
-    call ..\venv\Scripts\activate.bat
-)
-
-:: 3. Check for .env file
-if not exist .env (
-    if exist .env.example (
-        echo [*] Creating .env from .env.example...
-        copy .env.example .env >nul
+    py -3 --version >nul 2>&1
+    if not errorlevel 1 (
+        set "PYCMD=py -3"
+    ) else (
+        echo [ERROR] Python is not installed or not in your PATH.
+        echo Please install Python 3.9+ from: https://www.python.org/downloads/
+        echo Make sure to check the box "Add Python to PATH" during installation.
+        echo.
+        pause
+        exit /b 1
     )
 )
 
-:: 4. Verify/Install Requirements
+for /f "tokens=*" %%i in ('%PYCMD% --version') do set "PYTHON_VER=%%i"
+echo [*] Detected Python: %PYTHON_VER%
+
+:: 2. Check and activate Virtual Environment if present
+if exist "venv\Scripts\activate.bat" (
+    echo [*] Activating virtual environment: venv
+    call "venv\Scripts\activate.bat"
+)
+if exist "..\venv\Scripts\activate.bat" (
+    echo [*] Activating virtual environment: ..\venv
+    call "..\venv\Scripts\activate.bat"
+)
+
+:: 3. Check for .env file and create from template if missing
+if not exist ".env" (
+    if exist ".env.example" (
+        echo [*] Creating .env configuration from .env.example...
+        copy ".env.example" ".env" >nul
+    )
+)
+
+:: 4. Verify required dependencies
 echo [*] Checking dependencies...
-python -c "import flask, mysql.connector, dotenv, werkzeug" >nul 2>&1
+%PYCMD% -c "import flask, mysql.connector, dotenv, werkzeug" >nul 2>&1
 if errorlevel 1 (
     echo [*] Installing required packages from requirements.txt...
-    pip install -r requirements.txt
+    %PYCMD% -m pip install -r requirements.txt
     if errorlevel 1 (
-        echo [WARNING] Some dependencies failed to install. Continuing anyway...
+        echo [WARNING] Some dependencies could not be installed. Attempting to start anyway...
     )
 ) else (
-    echo [OK] All required dependencies are installed.
+    echo [OK] All required dependencies are ready.
 )
 
-:: 5. Menu options
+:: Check for optional command-line switches
+if /i "%1"=="init" goto do_init
+if /i "%1"=="db" goto do_init
+if /i "%1"=="--init-db" goto do_init
+if /i "%1"=="test" goto do_test
+if /i "%1"=="--test" goto do_test
+goto start_server
+
+:do_init
 echo.
-echo Select an option:
-echo   [1] Start Application Server (Default)
-echo   [2] Initialize/Reset Database (runs init_db.py) and Start
-echo   [3] Run System Automated Tests
+echo [*] Initializing SentryGrid database...
+%PYCMD% init_db.py
 echo.
-choice /c 123 /m "Enter choice (1, 2, or 3) [auto-selects 1 in 5s]: " /t 5 /d 1
-set USER_CHOICE=!errorlevel!
+goto start_server
 
-if "!USER_CHOICE!"=="2" (
-    echo.
-    echo [*] Initializing SentryGrid database...
-    python init_db.py
-    echo.
-) else if "!USER_CHOICE!"=="3" (
-    echo.
-    echo [*] Running automated tests...
-    python test_all_features.py
-    echo.
-    echo Press any key to start the server...
-    pause >nul
-)
+:do_test
+echo.
+echo [*] Running automated tests...
+%PYCMD% test_all_features.py
+echo.
+echo Press any key to start the server...
+pause >nul
+goto start_server
 
-:: 6. Launch browser in background after short delay
-start "" /b cmd /c "timeout /t 2 /nobreak >nul && start http://localhost:5000"
+:start_server
+:: 5. Launch default browser in background after 2 seconds
+start "" /b cmd /c "ping -n 3 127.0.0.1 >nul && start http://localhost:5000"
 
-:: 7. Start Flask Server
+:: 6. Display server banner and start Flask application
 echo.
 echo ====================================================================
 echo   Server is running at: http://localhost:5000
-echo   Default Accounts:
-echo     - Primary Admin: 192411184 / katam@123
-echo     - Admin:         admin / admin123
-echo     - Responder:     responder1 / resp123
-echo     - Citizen:       citizen1 / citizen123
 echo.
-echo   Press Ctrl+C to stop the server.
+echo   Default Demo Accounts:
+echo     - Primary Admin: 192411184   / katam@123
+echo     - System Admin:  admin       / admin123
+echo     - Responder:     responder1  / resp123
+echo     - Citizen:       citizen1    / citizen123
+echo.
+echo   Press Ctrl+C in this window to stop the server.
 echo ====================================================================
 echo.
 
-python app.py
+%PYCMD% app.py
+if errorlevel 1 (
+    echo.
+    echo [ERROR] The application stopped unexpectedly with errorlevel %errorlevel%.
+)
 
+echo.
+echo SentryGrid server has stopped.
 pause
